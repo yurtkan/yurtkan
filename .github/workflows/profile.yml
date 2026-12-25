@@ -1,0 +1,129 @@
+name: Rebuild the office
+
+# Visitor requests are off. To turn them on, enable Issues, set the repository
+# variable OFFICE_VISITORS to 'on' and link the buttons from the README.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/profile.yml'
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rebuild:
+    if: >-
+      github.event_name != 'issues' || (vars.OFFICE_VISITORS == 'on' && startsWith(github.event.issue.title, 'office: '))
+    concurrency:
+      group: profile
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Read the previous state
+        run: |
+          output_ref="$(git ls-remote origin refs/heads/output)"
+          if [[ -n "$output_ref" ]]; then
+            git fetch --no-tags --depth=1 origin refs/heads/output
+            if git cat-file -e FETCH_HEAD:state.json; then
+              git show FETCH_HEAD:state.json > "$RUNNER_TEMP/office-state.json"
+            fi
+          fi
+
+      - name: Test
+        run: node --test
+
+      - name: Find pending office requests
+        id: requests
+        if: vars.OFFICE_VISITORS == 'on'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          valid_title='.title | test("^office: (coffee|cats|party|lights)$"; "i") and (contains("\n") | not)'
+          requests="$RUNNER_TEMP/office-requests"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq ".[] | select(has(\"pull_request\") | not) | select($valid_title) | .number" |
+            sort -nr > "$requests"
+
+          if [[ -z "$ISSUE_NUMBER" ]] && IFS= read -r number < "$requests"; then
+            title="$(gh api "repos/$GITHUB_REPOSITORY/issues/$number" \
+              --jq "select(.state == \"open\") | select($valid_title) | .title")"
+            [[ -n "$title" ]]
+            printf 'number=%s\ntitle=%s\n' "$number" "$title" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the office
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISSUE_TITLE: ${{ github.event.issue.title || steps.requests.outputs.title }}
+        run: |
+          node scripts/build.mjs --out dist --state "$RUNNER_TEMP/office-state.json" --command="$ISSUE_TITLE"
+
+      - name: Publish the output branch
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          publish_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$publish_dir"' EXIT
+          cp -R dist/. "$publish_dir"
+          git -C "$publish_dir" init --initial-branch=output
+          git -C "$publish_dir" config user.name 'github-actions[bot]'
+          git -C "$publish_dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$publish_dir" add --all
+          git -C "$publish_dir" commit -m 'Rebuild the office'
+          git -C "$publish_dir" -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" HEAD:refs/heads/output
+
+      - name: Respond to the visitor
+        if: vars.OFFICE_VISITORS == 'on' && success() && steps.publish.outcome == 'success' && (github.event_name == 'issues' || steps.requests.outputs.number != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || steps.requests.outputs.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title || steps.requests.outputs.title }}
+        run: |
+          if node --input-type=module -e 'import { parseCommand } from "./scripts/visitor.mjs"; process.exitCode = parseCommand(process.env.ISSUE_TITLE) ? 0 : 1'; then
+            reply='The office is on it. The picture refreshes within a few minutes.'
+          else
+            reply='Available commands: office: coffee, office: cats, office: party, office: lights.'
+          fi
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$reply"
+          gh issue close "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY"
+
+      - name: Close outstanding office requests
+        if: vars.OFFICE_VISITORS == 'on' && success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || steps.requests.outputs.number }}
+        run: |
+          if [[ -z "$ISSUE_NUMBER" ]]; then exit 0; fi
+          while IFS= read -r number; do
+            if [[ "$number" -lt "$ISSUE_NUMBER" ]]; then
+              gh issue close "$number" --repo "$GITHUB_REPOSITORY" \
+                --comment 'A newer request reached the office first.'
+            fi
+          done < "$RUNNER_TEMP/office-requests"
