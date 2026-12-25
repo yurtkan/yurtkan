@@ -2,8 +2,11 @@ import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { renderCards } from './cards.mjs';
+import { renderDesk } from './desk.mjs';
+import { renderHeadings } from './headings.mjs';
 import { fetchData, renderActivity, renderCity } from './live.mjs';
 import { renderOffice } from './office.mjs';
+import { renderRoad } from './road.mjs';
 import { nextState, parseCommand } from './visitor.mjs';
 
 async function readState(path) {
@@ -72,10 +75,15 @@ async function build() {
   const state = nextState(prev, parseCommand(values.command), Date.now());
   const files = {
     ...renderCards(),
+    ...renderHeadings(),
     'state.json': `${JSON.stringify(state)}\n`,
   };
   for (const theme of ['dark', 'light']) {
+    const desk = renderDesk(theme);
+    files[`desk-paddock-${theme}.svg`] = desk.left;
+    files[`desk-glasir-${theme}.svg`] = desk.right;
     files[`office-${theme}.svg`] = renderOffice(theme, state.mode);
+    files[`road-${theme}.svg`] = renderRoad(theme);
     files[`city-${theme}.svg`] = renderCity(theme, data);
     files[`activity-${theme}.svg`] = renderActivity(theme, data);
   }

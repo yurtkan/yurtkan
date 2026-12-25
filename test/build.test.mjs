@@ -45,6 +45,7 @@ test('the CLI publishes complete fixture builds and keeps the previous output on
 
   const assets = [
     'activity', 'city', 'office',
+    'desk-paddock', 'desk-glasir', 'heading-work', 'road',
     'button-cats', 'button-coffee', 'button-lights', 'button-party',
     'card-agent-paddock', 'card-ecampus', 'card-glasir', 'card-nyan-cat', 'card-wind',
   ].flatMap((name) => ['dark', 'light'].map((theme) => name + '-' + theme + '.svg'));

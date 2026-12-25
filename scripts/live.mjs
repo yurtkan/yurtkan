@@ -158,6 +158,9 @@ export async function fetchData({ token, fetchImpl = fetch } = {}) {
 const rect = (x, y, w, h, fill, extra = '') =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"${extra}/>`;
 
+const boxPath = (x, y, width, height) =>
+  `M${x} ${y}h${width}v${height}h-${width}Z`;
+
 const CRAB = [
   '....kkkkkkkkkkkkk....',
   '...khhhhhhhhhhhhhk...',
@@ -185,7 +188,46 @@ function cityLabels(theme, today = new Date()) {
   return labels;
 }
 
+const CITY_NAME = 'City of Contributions';
+const SIGN_WIDTH = 496;
+const SIGN_X = (846 - SIGN_WIDTH) / 2;
+
+function signText(y, fill) {
+  const cell = 4;
+  return text(CITY_NAME, (846 - textWidth(CITY_NAME, { cell })) / 2, y, { cell, fill });
+}
+
+function roofSign(t, night, roofs) {
+  const beam = night ? '#648094' : '#40576b';
+  const legs = [12, 19, 26, 33, 40].map(week => ({
+    x: roofs[week].x + 7,
+    y: roofs[week].y,
+  }));
+  let art = '<g id="city-sign">';
+  const braces = legs.slice(1).map(({ x }, index) => {
+    const left = legs[index].x;
+    return `M${left} 109L${x} 145M${left} 145L${x} 109`;
+  }).join('');
+  art += `<path d="${braces}" fill="none" stroke="${beam}" stroke-width="2"/>`;
+  art += rect(legs[0].x, 144, legs.at(-1).x - legs[0].x, 3, beam);
+  for (const { x, y } of legs) {
+    art += rect(x - 3, 110, 6, y - 110, t.out) + rect(x - 1, 110, 3, y - 110, beam)
+      + rect(x - 6, y - 3, 12, 3, beam);
+  }
+  art += rect(SIGN_X, 52, SIGN_WIDTH, 62, t.out)
+    + rect(SIGN_X + 4, 56, SIGN_WIDTH - 8, 54, night ? '#22d3ee' : '#0b6f85', ' class="sign-edge"')
+    + rect(SIGN_X + 8, 60, SIGN_WIDTH - 16, 46, night ? '#101424' : '#fff');
+  art += `<g class="sign-lettering">${signText(69, night ? '#fff8e8' : t.text)}</g>`;
+  for (const [i, x] of [199, 255, 311, 367, 423, 479, 535, 591, 647].entries()) {
+    art += rect(x - 2, 108, 4, 4, night ? '#ffdb8e' : '#fff', night
+      ? ` class="sign-bulb" style="animation-delay:${(i - 9) * .48}s"` : '');
+  }
+  return art + '</g>';
+}
+
 export function renderCity(themeName, data) {
+  const groundOffset = 64;
+  const height = 324;
   const t = THEMES[themeName];
   const night = themeName === 'dark';
   const colors = night ? {
@@ -197,13 +239,19 @@ export function renderCity(themeName, data) {
     buildings: ['#415873', '#4c6680', '#566f87'], window: '#28394e',
     lights: ['#f6b267', '#ffc779', '#ffda86', '#fff0b6'], pavement: '#bf9a83', curb: '#f5cb9f',
   };
-  let body = rect(0, 0, 846, 260, t.out);
-  colors.sky.forEach((color, index) => { body += rect(5, 5 + index * 65, 836, 65, color); });
+  let body = rect(0, 0, 846, height, t.out);
+  const skyBands = [65 + groundOffset, 65, 65];
+  let skyY = 5;
+  colors.sky.forEach((color, index) => {
+    body += rect(5, skyY, 836, skyBands[index], color);
+    skyY += skyBands[index];
+  });
   body += sprite([
     '..aaa..', '.aaaaa.', 'aaaaaaa', 'aaaabaa', 'aaaaaaa', '.aabaa.', '..aaa..',
-  ], { a: night ? '#fff1bd' : '#ffdb79', b: night ? '#e8d697' : '#ffc26a' }, 678, 36, 6);
+  ], { a: night ? '#fff1bd' : '#ffdb79', b: night ? '#e8d697' : '#ffc26a' }, 721, 36, 6);
   const cloud = ['....aaa.....', '..aaaaaaa...', 'aaaaaaaaaaaa', '.bbbbbbbbbb.'];
-  for (const [x, y, size] of [[77, 53, 5], [300, 41, 4], [577, 66, 4], [739, 55, 5]]) {
+  const clouds = [[77, 75, 5], [301, 33, 4], [688, 114, 4], [765, 84, 5]];
+  for (const [x, y, size] of clouds) {
     body += sprite(cloud, { a: night ? '#36466c' : '#fbeddf', b: night ? '#29375e' : '#e2ddd9' }, x, y, size);
   }
   let seed = 811;
@@ -211,6 +259,7 @@ export function renderCity(themeName, data) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return (seed >>> 16) % modulus;
   };
+  body += `<g transform="translate(0 ${groundOffset})">`;
   for (let x = 5; x < 841; x += 22) {
     const height = 46 + random(51);
     body += rect(x, 190 - height, Math.min(20, 841 - x), height, colors.far);
@@ -220,7 +269,7 @@ export function renderCity(themeName, data) {
   const travel = 914;
   const duration = 16;
   const wrap = (846 - start) / travel * 100;
-  const style = `
+  let style = `
 @keyframes cross {
   0%,100%{transform:translateX(${start}px)}
   ${(wrap - 0.01).toFixed(2)}%{transform:translateX(846px)}
@@ -233,28 +282,48 @@ export function renderCity(themeName, data) {
 .legs-a{animation:legs .28s steps(1) infinite}
 .legs-b{animation:legs .28s steps(1) -.14s infinite}
 `;
+  if (night) {
+    style += `
+@keyframes marquee{0%,22%,100%{opacity:.55}8%{opacity:1}}
+.sign-bulb{opacity:.8;animation:marquee 4.32s linear infinite}
+.sign-edge{filter:drop-shadow(0 0 3px #22d3ee)}
+.sign-lettering{filter:drop-shadow(0 0 2px #ffe9ae)}
+`;
+  }
+  const roofs = [];
+  const lit = colors.lights.map(() => '');
+  let windows = '';
+  let lightHalos = '';
   for (let week = 0; week < WEEK_COUNT; week++) {
     const x = 25 + week * 15;
     const y = 145 - random(54);
+    roofs.push({ x, y: y + groundOffset });
     const fill = colors.buildings[random(colors.buildings.length)];
     body += rect(x, y, 15, 208 - y, fill);
     body += rect(x, y, 15, 3, t.out);
     body += rect(x + 14, y + 3, 1, 205 - y, t.out);
+    let glow = '';
     for (let day = 0; day < 7; day++) {
       const windowY = y + 7 + day * 8;
-      body += rect(x + 4, windowY, 7, 5, colors.window);
+      const core = boxPath(x + 4, windowY, 7, 5);
+      windows += core;
       const count = data.days?.[week]?.[day] ?? 0;
       if (count <= 0) continue;
       const level = count === 1 ? 0 : count <= 3 ? 1 : count <= 7 ? 2 : 3;
-      const crabCenter = 34;
-      const distance = (travel + x + 7.5 - start - crabCenter) % travel;
-      const delay = (distance / travel - 1) * duration;
-      body += rect(x + 2, windowY - 2, 11, 9, colors.lights[level],
-        ` class="window-glow" style="animation-delay:${delay.toFixed(3)}s"`);
-      body += rect(x + 4, windowY, 7, 5, colors.lights[level],
-        ' class="lit-window"');
+      glow += boxPath(x + 2, windowY - 2, 11, 9);
+      lit[level] += core;
     }
+    if (!glow) continue;
+    const crabCenter = 34;
+    const distance = (travel + x + 7.5 - start - crabCenter) % travel;
+    const delay = ((distance / travel - 1) * duration).toFixed(3);
+    lightHalos += `<path d="${glow}" class="window-glow" style="animation-delay:${delay}s"/>`;
   }
+  body += `<path fill="${colors.window}" d="${windows}"/>`
+    + `<g fill="${colors.lights[1]}">${lightHalos}</g>`;
+  lit.forEach((core, level) => {
+    if (core) body += `<path d="${core}" fill="${colors.lights[level]}" class="lit-window"/>`;
+  });
 
   body += rect(5, 208, 836, 35, colors.pavement) + rect(5, 208, 836, 3, colors.curb)
     + rect(5, 243, 836, 4, colors.curb) + rect(5, 247, 836, 8, t.panel);
@@ -267,19 +336,20 @@ export function renderCity(themeName, data) {
   for (const x of [166, 418, 665]) {
     body += sprite(lamp, { k: t.out, y: night ? '#ffe3a1' : '#ffe7b9' }, x, 173, 4);
   }
-  body += cityLabels(t);
-
   const crabPalette = { ...CLAW, k: t.out };
   body += `<g transform="translate(0 214)"><g class="walker" transform="translate(${start} 0)"><g transform="scale(1.6)">` +
     '<g class="legs-a">' + sprite(['.d.....d.....d.', '.k.....k.....k.'], crabPalette, 4, 14, 2) + '</g>' +
     '<g class="legs-b">' + sprite(['....d.....d.....d', '....k.....k.....k'], crabPalette, 4, 14, 2) + '</g>' +
-    sprite(CRAB, crabPalette, 0, 0, 2) + '</g></g></g>';
+    sprite(CRAB, crabPalette, 0, 0, 2) + '</g></g></g></g>';
+  body += cityLabels(t);
+  body += roofSign(t, night, roofs);
   return svg({
-    width: 846, height: 260, title: 'Contribution city',
-    desc: 'A pixel crab walks past 53 buildings. Each building has seven windows, one for each day of the week. Lit windows mark days with GitHub contributions.',
+    width: 846, height, title: CITY_NAME,
+    desc: 'An illuminated rooftop billboard reads City of Contributions. A pixel crab walks past 53 buildings. Lit windows mark days with GitHub contributions.',
     style, body,
   });
 }
+
 
 const COMMIT_ICON = ['...iii...', '..i...i..', '..i...i..', 'iii...iii', '..i...i..', '..i...i..', '...iii...'];
 const RELEASE_ICON = ['...iii...', '..iiiii..', '.iii.iii.', '.iiiiiii.', '..iiiii..', '..i.i.i..', '..i...i..'];

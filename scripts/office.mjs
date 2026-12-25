@@ -26,7 +26,7 @@ const g = (cls, body, attr = '') => `<g${cls ? ` class="${cls}"` : ''}${attr}>${
 const at = (x, y, body) => g('', body, ` transform="translate(${x * C} ${y * C})"`);
 
 // A dot is transparent; the other cells index the sprite palette.
-const CLAUDE = [
+export const CLAUDE = [
   '.....kkkkkkkkkkkkkkk.....',
   '....khhhhhhhhhhhhhhhk....',
   '...khooooooooooooooohk...',
@@ -44,7 +44,7 @@ const CLAUDE = [
   '....kok..kok.kok..kok....',
   '....kkk..kkk.kkk..kkk....',
 ];
-const CODEX = [
+export const CODEX = [
   '........kkkkkk........',
   '.......kwwwwbwk.......',
   '...kkkkwwwwbbbwkkkk...',
@@ -66,7 +66,7 @@ const CODEX = [
   '.......kdddddk........',
   '........kkkkk.........',
 ];
-const GEMINI = [
+export const GEMINI = [
   '..........kk..........',
   '.........kaak.........',
   '.........kaak.........',
@@ -87,7 +87,7 @@ const GEMINI = [
   '.........kddk.........',
   '..........kk..........',
 ];
-const COPILOT = [
+export const COPILOT = [
   '.......kkk.........',
   '.......kpk.........',
   '......kkkkkk.......',
@@ -110,6 +110,17 @@ const COPILOT = [
   '....kmk.kmmk.......',
   '...kkkk.kkkkk......',
 ];
+export function agentPalette(name, themeName) {
+  const theme = OFFICE_THEMES[themeName];
+  const palettes = {
+    claude: { o: '#da7758', h: '#ffad86', d: '#a64d3e' },
+    codex: { w: '#f1f9fa', b: '#c1deef', d: '#8fb4d4', s: theme.screen },
+    gemini: { a: '#b4e6ff', b: '#71b7fb', c: '#8592f0', d: '#a37ae9' },
+    copilot: { p: '#da9be5', h: '#b4c4ff', m: '#798cdb', s: '#25264a', e: '#b9f5f3', d: '#4c5b9f' },
+  };
+  return { k: theme.out, ...palettes[name] };
+}
+
 const DEVELOPER_HEAD = [
   '.....kkkkkkk.....',
   '...kkhhhjjhhkk...',
@@ -467,7 +478,7 @@ export function renderOffice(themeName, mode = null) {
   s += g('pencil-rest', pencil([[23,85], [23,86], [24,87], [24,88], [25,89], [25,90], [26,91], [27,92]])) +
     g('pencil-top', pencil([[21,84], [22,85], [22,86], [23,87], [24,88], [24,89], [25,90], [26,91], [27,92]])) +
     g('pencil-bottom', pencil([[20,86], [21,87], [22,88], [23,89], [24,90], [25,91], [26,92], [27,93]]));
-  s += at(24, 86, sprite(CLAUDE, { k: T.out, o: '#da7758', h: '#ffad86', d: '#a64d3e' }) +
+  s += at(24, 86, sprite(CLAUDE, agentPalette('claude', themeName)) +
     r(9, 4, 1, 3, T.out) + r(15, 4, 1, 3, T.out) + hat(8, -8, '#9276d8'));
 
   // Back row: books, clock and Gemini.
@@ -487,7 +498,7 @@ export function renderOffice(themeName, mode = null) {
     r(2, 4, 9, 1, T.ink) + r(2, 6, 5, 1, T.ink));
   master('hovering', [[0, move(0)], [2, move(0,-1)], [4, move(0)], [6, move(0,-1)], [6.8, move(0,-2)], [7.6, move(0,-1)], [8.4, move(0)], [10, move(0,-1)], [11.4, move(0)], [12, move(0)]]);
   master('inspect', [[0, move(0)], [6.25, move(1,1)], [6.7, move(2,2)], [7.2, move(3,2)], [7.65, move(1,0)], [8.05, move(0)], [12, move(0)]]);
-  const gem = sprite(GEMINI, { k: T.out, a: '#b4e6ff', b: '#71b7fb', c: '#8592f0', d: '#a37ae9' });
+  const gem = sprite(GEMINI, agentPalette('gemini', themeName));
   const gemArms = sprite(['....kk............kk....','...kbbk..........kbbk...','..kbbk............kbbk..','...kk..............kk...'], { k: T.out, b: '#8fa9f8' });
   const lens = sprite(['.kkkk..','kbwwbk.','kbwwbk.','kbbwbk.','.kkkkk.','....kmk','.....kk'], { k: T.out, b: '#78bcee', w: '#d7f3ff', m: T.woodHi });
   s += at(133, 82, g('hovering', at(-3, 11, gemArms) + gem + at(21, 7, g('inspect', lens)) + hat(6, -7, '#f1bc63')));
@@ -499,7 +510,7 @@ export function renderOffice(themeName, mode = null) {
 
   // Front left: Codex, typing and code.
   s += shadow(29, 141, 46);
-  s += at(32, 110, sprite(CODEX, { k: T.out, w: '#f1f9fa', b: '#c1deef', d: '#8fb4d4', s: T.screen }) + hat(6, -8, '#da786a'));
+  s += at(32, 110, sprite(CODEX, agentPalette('codex', themeName)) + hat(6, -8, '#da786a'));
   s += at(40, 119, sprite(['p...','pp..','.pp.','pp..','p...'], { p: '#8df0e2' }));
   master('cursor', [[0, 'opacity:1'], [3.4, 'opacity:0'], [3.8, 'opacity:1'], [4.2, 'opacity:0'], [4.6, 'opacity:1'], [5, 'opacity:0'], [5.4, 'opacity:1'], [12, 'opacity:1']]);
   s += g('cursor', r(45, 123, 3, 1, '#8df0e2'));
@@ -602,7 +613,7 @@ export function renderOffice(themeName, mode = null) {
   master('parcel-lift', [[0, move(0,5)], [9.05, move(0,5) + ';animation-timing-function:steps(5,end)'],
     [9.25, move(0)], [12, move(0)]], 'linear');
   s += at(180, 131, g('waiting-parcel', parcel)) + at(195, 126, g('stored-parcel', parcel));
-  const robot = sprite(COPILOT, { k: T.out, p: '#da9be5', h: '#b4c4ff', m: '#798cdb', s: '#25264a', e: '#b9f5f3', d: '#4c5b9f' });
+  const robot = sprite(COPILOT, agentPalette('copilot', themeName));
   const grip = sprite(['kkkk','kmmk','kdmk','kkkk'], { k: T.out, m: '#798cdb', d: '#4c5b9f' });
   s += at(165, 117, g('walk', shadow(0, 21, 22) + g('gait', robot + hat(5, -7, '#68bda7')) +
     g('carry', g('parcel-lift', at(15, 9, parcel) + at(13, 12, grip)))));

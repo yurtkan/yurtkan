@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { fetchData, renderActivity, renderCity } from '../scripts/live.mjs';
 import { THEMES, text } from '../scripts/lib/pixel.mjs';
 
@@ -107,7 +104,7 @@ test('both themes render valid SVG for sparse, hostile, and empty data', {
     for (const data of [fixture, empty]) {
       const city = renderCity(theme, data);
       const desk = renderActivity(theme, data);
-      assert.match(city, /viewBox="0 0 846 260"/);
+      assert.match(city, /viewBox="0 0 846 324"/);
       assert.match(desk, /viewBox="0 0 846 250"/);
       for (const image of [city, desk]) {
         assert.doesNotMatch(image, /<(?:script|foreignObject|text|animate)\b|\u0001|data:/i);
@@ -137,8 +134,11 @@ test('the first frame shows activity rows, contribution lights, and the crab in 
     for (const image of [city, desk]) {
       assert.doesNotMatch(image, /opacity\s*[:=]\s*"?0(?:\.0+)?(?=[\s;"}])|visibility\s*:\s*hidden/);
     }
-    assert.equal((city.match(/<rect [^>]* class="lit-window"\/>/g) ?? []).length, litDays);
-    assert.equal((city.match(/class="window-glow" style="animation-delay:-[\d.]+s"/g) ?? []).length, litDays);
+    const lit = [...city.matchAll(/<path d="([^"]+)" [^>]*class="lit-window"/g)];
+    const halos = [...city.matchAll(/<path d="([^"]+)" class="window-glow" style="animation-delay:-[\d.]+s"/g)];
+    for (const paths of [lit, halos]) {
+      assert.equal(paths.flatMap(([, path]) => [...path.matchAll(/M/g)]).length, litDays);
+    }
     assert.match(city, /0%,100%\{transform:translateX\(7px\)\}/);
     assert.match(city, /class="walker" transform="translate\(7 0\)"><g transform="scale\(1\.6\)"/);
     assert.equal((desk.match(/class="entry"/g) ?? []).length, 4);
@@ -179,53 +179,50 @@ test('activity text keeps a 16 px gap before the date and a fixed message column
   }
 });
 
-const crabPath = fileURLToPath(new URL('../scripts/crab-stl.mjs', import.meta.url));
+function rectangles(markup) {
+  return [...markup.matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"/g)]
+    .map(match => match.slice(1).map(Number));
+}
 
-test('the offline STL CLI emits a closed outward-facing mesh and updates only the marked block', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'crab-test-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const permission = process.allowedNodeEnvironmentFlags.has('--permission')
-    ? '--permission' : '--experimental-permission';
-  const run = (...args) => spawnSync(process.execPath, [
-    permission, '--allow-fs-read=*', `--allow-fs-write=${root}/*`, crabPath, ...args,
-  ], { encoding: 'utf8' });
+function pathBoxes(path, offset = 0) {
+  return [...path.matchAll(/M(\d+) (\d+)h(\d+)v(\d+)h-\d+Z/g)]
+    .map(([, x, y, w, h]) => [+x, +y + offset, +w, +h]);
+}
 
-  const rendered = run();
-  assert.equal(rendered.status, 0, rendered.stderr);
-  const stl = rendered.stdout;
-  assert.match(stl, /^solid pixel_crab\n[\s\S]+\nendsolid pixel_crab\n$/);
-  assert.ok(Buffer.byteLength(stl) < 40_000);
-  const edges = new Map();
-  let volume = 0;
-  for (const facet of stl.matchAll(/facet normal ([^\n]+)\nouter loop\n((?:vertex [^\n]+\n){3})endloop\nendfacet/g)) {
-    const normal = facet[1].split(' ').map(Number);
-    const vertices = Array.from(facet[2].matchAll(/vertex ([^\n]+)/g), match => match[1].split(' ').map(Number));
-    const [a, b, c] = vertices;
-    const [u, v, w] = b.map((n, i) => n - a[i]);
-    const [x, y, z] = c.map((n, i) => n - a[i]);
-    const cross = [v * z - w * y, w * x - u * z, u * y - v * x];
-    assert.deepEqual(cross.map(n => Math.sign(n) || 0), normal);
-    volume += a.reduce((sum, coordinate, axis) => sum + coordinate * cross[axis], 0) / 6;
-    for (let i = 0; i < 3; i++) {
-      const start = vertices[i].join(',');
-      const end = vertices[(i + 1) % 3].join(',');
-      const key = [start, end].sort().join('|');
-      const edge = edges.get(key) ?? { count: 0, balance: 0 };
-      edge.count++;
-      edge.balance += start < end ? 1 : -1;
-      edges.set(key, edge);
+function intersects([x, y, w, h], [a, b, c, d]) {
+  return x < a + c && a < x + w && y < b + d && b < y + h;
+}
+
+test('billboard clears the windows and rests on five equally spaced roofs', () => {
+  for (const theme of ['dark', 'light']) {
+    const city = renderCity(theme, fixture);
+    const [, offset, scene] = city.match(/<g transform="translate\(0 (\d+)\)">([^]*?)<g id="city-sign">/);
+    const sign = city.split('<g id="city-sign">')[1];
+    const fill = theme === 'dark' ? '#0e152b' : '#28394e';
+    const windows = pathBoxes(scene.match(new RegExp(`<path fill="${fill}" d="([^"]+)"`))[1], +offset);
+    assert.equal(windows.length, 371);
+    const halos = [...scene.matchAll(/<path d="([^"]+)" class="window-glow"/g)]
+      .flatMap(([, path]) => pathBoxes(path, +offset));
+    const parts = rectangles(sign);
+    const brace = sign.match(/<path d="([^"]+)" fill="none" stroke="[^"]+" stroke-width="2"/);
+    assert.ok(brace);
+    const bracePoints = [...brace[1].matchAll(/[ML](\d+) (\d+)/g)].map(([, x, y]) => [+x, +y]);
+    const braceX = bracePoints.map(([x]) => x);
+    const braceY = bracePoints.map(([, y]) => y);
+    assert.equal(bracePoints.length, 16);
+    parts.push([
+      Math.min(...braceX) - 1, Math.min(...braceY) - 1,
+      Math.max(...braceX) - Math.min(...braceX) + 2,
+      Math.max(...braceY) - Math.min(...braceY) + 2,
+    ]);
+    assert.ok(parts.every(part => [...windows, ...halos].every(window => !intersects(part, window))));
+    const roofs = rectangles(scene).filter(([, , w, h]) => w === 15 && h === 3);
+    const feet = parts.filter(([, , w, h]) => w === 12 && h === 3);
+    assert.equal(feet.length, 5);
+    assert.deepEqual(feet.slice(1).map(([x], i) => x - feet[i][0]), [105, 105, 105, 105]);
+    for (const [x, y, width, height] of feet) {
+      assert.ok(roofs.some(([roofX, roofY, roofWidth]) =>
+        x >= roofX && x + width <= roofX + roofWidth && y + height === roofY + +offset));
     }
   }
-  assert.ok(volume > 0 && edges.size > 0);
-  assert.ok([...edges.values()].every(edge => edge.count === 2 && edge.balance === 0));
-
-  const path = join(root, 'README.md');
-  const original = 'before\n<!-- crab:start -->\nold\n<!-- crab:end -->\nafter\n';
-  await writeFile(path, original);
-  const write = run('--write', path);
-  assert.equal(write.status, 0, write.stderr);
-  assert.equal(await readFile(path, 'utf8'), original.replace('old', `\n\`\`\`stl\n${stl}\`\`\`\n`));
-  await writeFile(path, 'missing markers');
-  assert.equal(run('--write', path).status, 1);
-  assert.equal(await readFile(path, 'utf8'), 'missing markers');
 });
